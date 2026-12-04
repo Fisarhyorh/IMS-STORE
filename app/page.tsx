@@ -1,69 +1,224 @@
 import Image from "next/image";
+import Link from "next/link";
+import { Suspense } from "react";
+import { naira, ui } from "@/lib/format";
+import { supabase } from "@/lib/supabase";
 
-export default function Home() {
+const PAGE_SIZE = 24;
+
+type Params = { q?: string; category?: string; page?: string };
+
+type Product = {
+  id: string;
+  name: string;
+  price: number;
+  image_url: string | null;
+  category: string | null;
+  category_slug: string | null;
+  stock_on_hand: number;
+  in_stock: boolean;
+};
+
+type Category = { name: string; slug: string };
+
+export default function Home({ searchParams }: { searchParams: Promise<Params> }) {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="mx-auto max-w-6xl px-4 py-6">
+      {/* The page shell shows at once; the products stream in behind it */}
+      <Suspense fallback={<CatalogSkeleton />}>
+        <Catalog searchParams={searchParams} />
+      </Suspense>
+    </main>
+  );
+}
+
+async function Catalog({ searchParams }: { searchParams: Promise<Params> }) {
+  const { q = "", category = "", page: pageParam = "1" } = await searchParams;
+  const search = q.trim().slice(0, 60);
+  const page = Math.max(1, parseInt(pageParam, 10) || 1);
+  const from = (page - 1) * PAGE_SIZE;
+
+  let query = supabase
+    .from("store_products")
+    .select("id, name, price, image_url, category, category_slug, stock_on_hand, in_stock", { count: "exact" })
+    .order("name")
+    .range(from, from + PAGE_SIZE - 1);
+
+  if (search) query = query.ilike("name", `%${search}%`);
+  if (category) query = query.eq("category_slug", category);
+
+  const [productsResult, categoriesResult] = await Promise.all([
+    query,
+    supabase.from("categories").select("name, slug").order("name"),
+  ]);
+
+  const products = (productsResult.data ?? []) as Product[];
+  const categories = (categoriesResult.data ?? []) as Category[];
+  const total = productsResult.count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // Asking for a page past the end is not an error worth showing
+  const pastTheEnd = productsResult.error?.code === "PGRST103";
+  const error = pastTheEnd ? null : (productsResult.error ?? categoriesResult.error);
+  const activeCategory = categories.find((c) => c.slug === category);
+
+  const hrefFor = (overrides: Partial<Params>) => {
+    const next = new URLSearchParams();
+    const merged = { q: search, category, page: "1", ...overrides };
+    if (merged.q) next.set("q", merged.q);
+    if (merged.category) next.set("category", merged.category);
+    if (merged.page && merged.page !== "1") next.set("page", merged.page);
+    const qs = next.toString();
+    return qs ? `/?${qs}` : "/";
+  };
+
+  const categoryLinks = (
+    <ul>
+      <li>
+        <Link
+          href={hrefFor({ category: "", page: "1" })}
+          className={`block border-l-2 py-1.5 pl-3 text-[15px] hover:text-pine ${
+            !category ? "border-pine font-semibold text-pine-deep" : "border-transparent"
+          }`}
+        >
+          All products
+        </Link>
+      </li>
+      {categories.map((c) => (
+        <li key={c.slug}>
+          <Link
+            href={hrefFor({ category: c.slug, page: "1" })}
+            className={`block border-l-2 py-1.5 pl-3 text-[15px] hover:text-pine ${
+              category === c.slug ? "border-pine font-semibold text-pine-deep" : "border-transparent"
+            }`}
+          >
+            {c.name}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+
+  const heading = search ? `Results for “${search}”` : (activeCategory?.name ?? "All products");
+
+  return (
+    <div className="grid gap-8 lg:grid-cols-[13rem_1fr]">
+      <aside>
+        <details className="border border-line bg-surface px-3 py-2 lg:hidden">
+          <summary className="cursor-pointer text-[15px] font-semibold">
+            Categories{activeCategory ? `: ${activeCategory.name}` : ""}
+          </summary>
+          <div className="mt-2">{categoryLinks}</div>
+        </details>
+        <nav aria-label="Categories" className="hidden lg:block">
+          <h2 className="mb-2 font-display text-lg font-bold">Categories</h2>
+          {categoryLinks}
+        </nav>
+      </aside>
+
+      <section>
+        <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-4">
+          <h1 className="font-display text-3xl font-extrabold">{heading}</h1>
+          {!error && (
+            <p className="text-sm text-muted">
+              {total} product{total === 1 ? "" : "s"}
+            </p>
+          )}
+        </div>
+
+        {error && (
+          <p className={`${ui.errorBox} mb-4`}>
+            We couldn&apos;t load the products. {error.message}
           </p>
+        )}
+
+        {!error && products.length === 0 && (
+          <div className="border border-dashed border-[#b9c3b8] bg-surface p-10 text-center">
+            <p className="font-semibold">
+              {pastTheEnd ? "There are no more products on this page." : "Nothing matches that search."}
+            </p>
+            <p className="mt-1 text-sm text-muted">Check the spelling, or look through the categories.</p>
+            <Link href="/" className={`${ui.btnQuiet} mt-4`}>
+              Show all products
+            </Link>
+          </div>
+        )}
+
+        <ul className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 xl:grid-cols-4">
+          {products.map((p) => (
+            <li key={p.id}>
+              <Link href={`/products/${p.id}`} className="group block">
+                <div className="relative aspect-square border border-line bg-surface group-hover:border-ink">
+                  {p.image_url ? (
+                    <Image
+                      src={p.image_url}
+                      alt={p.name}
+                      fill
+                      unoptimized
+                      sizes="(min-width: 1024px) 22vw, 50vw"
+                      className="object-contain p-2"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-sm text-muted">No photo</div>
+                  )}
+                  <span className="price-tag absolute bottom-3 left-0 text-lg">{naira.format(p.price)}</span>
+                </div>
+                <h2 className="mt-2 line-clamp-2 font-sans text-[15px] font-medium leading-snug group-hover:underline">
+                  {p.name}
+                </h2>
+                <StockNote inStock={p.in_stock} left={p.stock_on_hand} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+
+        {totalPages > 1 && !pastTheEnd && (
+          <nav aria-label="Pages" className="mt-10 flex items-center justify-between gap-3 border-t border-line pt-4">
+            {page > 1 ? (
+              <Link href={hrefFor({ page: String(page - 1) })} className={ui.btnQuiet}>
+                Previous
+              </Link>
+            ) : (
+              <span />
+            )}
+            <p className="text-sm text-muted">
+              Page {page} of {totalPages}
+            </p>
+            {page < totalPages ? (
+              <Link href={hrefFor({ page: String(page + 1) })} className={ui.btnQuiet}>
+                Next
+              </Link>
+            ) : (
+              <span />
+            )}
+          </nav>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function StockNote({ inStock, left }: { inStock: boolean; left: number }) {
+  if (!inStock) return <p className="text-sm text-muted">Sold out</p>;
+  if (left <= 5) return <p className="text-sm font-semibold text-alert">Only {left} left</p>;
+  return <p className="text-sm text-pine">In stock</p>;
+}
+
+function CatalogSkeleton() {
+  return (
+    <div className="grid gap-8 lg:grid-cols-[13rem_1fr]">
+      <div className="hidden lg:block" />
+      <div>
+        <div className="mb-5 h-9 w-56 bg-line/70" />
+        <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 xl:grid-cols-4">
+          {Array.from({ length: 8 }, (_, i) => (
+            <div key={i}>
+              <div className="aspect-square border border-line bg-surface" />
+              <div className="mt-2 h-4 w-3/4 bg-line/70" />
+              <div className="mt-2 h-3.5 w-1/3 bg-line/70" />
+            </div>
+          ))}
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+      </div>
     </div>
   );
 }
