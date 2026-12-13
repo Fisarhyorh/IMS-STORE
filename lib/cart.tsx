@@ -74,7 +74,7 @@ async function hydrate(lines: Line[]): Promise<CartItem[]> {
   if (lines.length === 0) return [];
   const { data, error } = await db
     .from("store_products")
-    .select("id, name, price, image_url, stock_on_hand")
+    .select("id, name, current_price, image_url, stock_on_hand")
     .in(
       "id",
       lines.map((l) => l.id)
@@ -91,7 +91,7 @@ async function hydrate(lines: Line[]): Promise<CartItem[]> {
     items.push({
       id: line.id,
       name: p.name,
-      price: Number(p.price),
+      price: Number(p.current_price),
       image_url: p.image_url,
       quantity: Math.min(line.quantity, max),
       max,

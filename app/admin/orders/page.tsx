@@ -15,7 +15,7 @@ type Order = {
   payment_ref: string | null;
   created_at: string;
 };
-type Item = { product_name: string; quantity: number; unit_price: number };
+type Item = { product_name: string; quantity: number; unit_price: number; unit_cost?: number };
 
 const FILTERS = [
   { key: "all", label: "All" },
@@ -44,6 +44,7 @@ export default function AdminOrders() {
       .limit(200);
     if (error) setError(error.message);
     setOrders((data ?? []) as Order[]);
+    setItems({}); // open orders re-read their lines, so profit shows once an order is paid
     setLoading(false);
   }, []);
 
@@ -58,12 +59,15 @@ export default function AdminOrders() {
     }
     setOpenId(id);
     if (!items[id]) {
+      // Paid orders are read from sold_lines, which also carries the cost for profit
+      const order = orders.find((o) => o.id === id);
+      const sold = !!order && ["paid", "shipped", "delivered"].includes(order.status);
       const { data, error } = await db
-        .from("order_items")
-        .select("product_name, quantity, unit_price")
+        .from(sold ? "sold_lines" : "order_items")
+        .select(sold ? "product_name, quantity, unit_price, unit_cost" : "product_name, quantity, unit_price")
         .eq("order_id", id);
       if (error) setError(error.message);
-      setItems((prev) => ({ ...prev, [id]: (data ?? []) as Item[] }));
+      setItems((prev) => ({ ...prev, [id]: (data ?? []) as unknown as Item[] }));
     }
   }
 
@@ -153,6 +157,20 @@ export default function AdminOrders() {
                     ))}
                     {!items[o.id] && <li className="py-1.5 text-muted">Loading items...</li>}
                   </ul>
+
+                  {items[o.id]?.some((it) => it.unit_cost !== undefined) && (
+                    <p className="flex justify-between font-semibold">
+                      <span>Profit on this order</span>
+                      <span>
+                        {naira.format(
+                          items[o.id].reduce(
+                            (sum, it) => sum + it.quantity * (Number(it.unit_price) - Number(it.unit_cost ?? 0)),
+                            0
+                          )
+                        )}
+                      </span>
+                    </p>
+                  )}
 
                   <div>
                     <p className="font-semibold">Deliver to</p>

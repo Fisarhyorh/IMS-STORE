@@ -12,6 +12,8 @@ type Product = {
   id: string;
   name: string;
   price: number;
+  current_price: number;
+  on_promo: boolean;
   image_url: string | null;
   category: string | null;
   category_slug: string | null;
@@ -40,7 +42,7 @@ async function Catalog({ searchParams }: { searchParams: Promise<Params> }) {
 
   let query = supabase
     .from("store_products")
-    .select("id, name, price, image_url, category, category_slug, stock_on_hand, in_stock", { count: "exact" })
+    .select("id, name, price, current_price, on_promo, image_url, category, category_slug, stock_on_hand, in_stock", { count: "exact" })
     .order("name")
     .range(from, from + PAGE_SIZE - 1);
 
@@ -160,11 +162,19 @@ async function Catalog({ searchParams }: { searchParams: Promise<Params> }) {
                   ) : (
                     <div className="flex h-full items-center justify-center text-sm text-muted">No photo</div>
                   )}
-                  <span className="price-tag absolute bottom-3 left-0 text-lg">{naira.format(p.price)}</span>
+                  {p.on_promo && (
+                    <span className="absolute right-0 top-0 bg-alert px-2 py-1 text-xs font-bold text-white">Promo</span>
+                  )}
+                  <span className="price-tag absolute bottom-3 left-0 text-lg">{naira.format(p.current_price)}</span>
                 </div>
                 <h2 className="mt-2 line-clamp-2 font-sans text-[15px] font-medium leading-snug group-hover:underline">
                   {p.name}
                 </h2>
+                {p.on_promo && (
+                  <p className="text-sm text-muted">
+                    Was <s>{naira.format(p.price)}</s>
+                  </p>
+                )}
                 <StockNote inStock={p.in_stock} left={p.stock_on_hand} />
               </Link>
             </li>

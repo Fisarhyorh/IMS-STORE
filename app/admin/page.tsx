@@ -11,12 +11,15 @@ type StockRow = {
   name: string;
   sku: string;
   price: number;
+  cost_price: number;
+  current_price: number;
   reorder_level: number;
   stock_on_hand: number;
   is_low_stock: boolean;
   is_active: boolean;
 };
 type OrderRow = { status: string; total: number };
+type SoldLine = { quantity: number; unit_price: number; unit_cost: number };
 type MovementRow = {
   id: string;
   type: "in" | "out" | "adjust";
@@ -56,29 +59,32 @@ function Line({
 export default function AdminDashboard() {
   const [stock, setStock] = useState<StockRow[]>([]);
   const [orders, setOrders] = useState<OrderRow[]>([]);
+  const [lines, setLines] = useState<SoldLine[]>([]);
   const [moves, setMoves] = useState<MovementRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
-      const [s, o, m] = await Promise.all([
+      const [s, o, m, l] = await Promise.all([
         db
           .from("product_stock")
-          .select("id, name, sku, price, reorder_level, stock_on_hand, is_low_stock, is_active"),
+          .select("id, name, sku, price, cost_price, current_price, reorder_level, stock_on_hand, is_low_stock, is_active"),
         db.from("orders").select("status, total"),
         db
           .from("stock_movements")
           .select("id, type, quantity, note, created_at, products(name)")
           .order("created_at", { ascending: false })
           .limit(8),
+        db.from("sold_lines").select("quantity, unit_price, unit_cost"),
       ]);
 
-      const err = s.error ?? o.error ?? m.error;
+      const err = s.error ?? o.error ?? m.error ?? l.error;
       if (err) setError(err.message);
       setStock((s.data ?? []) as StockRow[]);
       setOrders((o.data ?? []) as OrderRow[]);
       setMoves((m.data ?? []) as unknown as MovementRow[]);
+      setLines((l.data ?? []) as SoldLine[]);
       setLoading(false);
     })();
   }, []);
@@ -89,7 +95,9 @@ export default function AdminDashboard() {
   const lowStock = active.filter((r) => r.is_low_stock).sort((a, b) => a.stock_on_hand - b.stock_on_hand);
   const soldOut = active.filter((r) => r.stock_on_hand <= 0).length;
   const units = active.reduce((sum, r) => sum + r.stock_on_hand, 0);
-  const stockValue = active.reduce((sum, r) => sum + r.price * r.stock_on_hand, 0);
+  const stockValue = active.reduce((sum, r) => sum + r.current_price * r.stock_on_hand, 0);
+  const stockCost = active.reduce((sum, r) => sum + r.cost_price * r.stock_on_hand, 0);
+  const profit = lines.reduce((sum, x) => sum + x.quantity * (Number(x.unit_price) - Number(x.unit_cost)), 0);
 
   const count = (status: string) => orders.filter((o) => o.status === status).length;
   const sales = orders
@@ -109,6 +117,7 @@ export default function AdminDashboard() {
           <dl className="border-t-2 border-ink">
             <Line label="Products on sale" value={String(active.length)} href="/admin/products" />
             <Line label="Units on hand" value={String(units)} />
+            <Line label="Stock value at cost" value={naira.format(stockCost)} />
             <Line label="Stock value at selling price" value={naira.format(stockValue)} />
             <Line
               label="Running low"
@@ -120,6 +129,7 @@ export default function AdminDashboard() {
             <Line label="Orders to ship" value={String(count("paid"))} href="/admin/orders" />
             <Line label="Orders awaiting payment" value={String(count("pending"))} href="/admin/orders" />
             <Line label="Sales so far" value={naira.format(sales)} />
+            <Line label="Profit so far" value={naira.format(profit)} href="/admin/profit" />
           </dl>
         </section>
 

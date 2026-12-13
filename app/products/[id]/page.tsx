@@ -21,7 +21,7 @@ async function Product({ params }: { params: Promise<{ id: string }> }) {
 
   const { data: p } = await supabase
     .from("store_products")
-    .select("id, name, description, price, image_url, category, category_slug, stock_on_hand, in_stock")
+    .select("id, name, description, price, current_price, on_promo, promo_ends_at, image_url, category, category_slug, stock_on_hand, in_stock")
     .eq("id", id)
     .maybeSingle();
 
@@ -65,9 +65,22 @@ async function Product({ params }: { params: Promise<{ id: string }> }) {
         <div>
           <h1 className="font-display text-3xl font-extrabold leading-tight">{p.name}</h1>
 
-          <p className="mt-4">
-            <span className="price-tag text-3xl">{naira.format(p.price)}</span>
+          <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="price-tag text-3xl">{naira.format(p.current_price)}</span>
+            {p.on_promo && (
+              <span className="text-muted">
+                Was <s>{naira.format(p.price)}</s>
+              </span>
+            )}
           </p>
+          {p.on_promo && (
+            <p className="mt-2 text-sm font-semibold text-alert">
+              Promo price
+              {p.promo_ends_at
+                ? `, until ${new Date(p.promo_ends_at).toLocaleDateString("en-NG", { day: "numeric", month: "long" })}`
+                : ""}
+            </p>
+          )}
 
           <p className={`mt-4 font-semibold ${low ? "text-alert" : p.in_stock ? "text-pine" : "text-muted"}`}>
             {!p.in_stock ? "Sold out" : low ? `Only ${p.stock_on_hand} left` : `${p.stock_on_hand} in stock`}
@@ -78,7 +91,7 @@ async function Product({ params }: { params: Promise<{ id: string }> }) {
               product={{
                 id: p.id,
                 name: p.name,
-                price: p.price,
+                price: p.current_price,
                 image_url: p.image_url,
                 stock: p.stock_on_hand,
               }}
