@@ -1,11 +1,14 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import type { BackOfficeRole } from "@/lib/roles";
 
 export type AdminInfo = {
   userId: string;
-  role: "admin" | "staff";
-  isAdmin: boolean;
+  role: BackOfficeRole;
+  isAdmin: boolean; // the owner: costs, prices, profit, team
+  canManageStock: boolean; // owner and warehouse: stock, shipping, restocking
+  canCollectCash: boolean; // owner and cash office
 };
 
 export const AdminContext = createContext<AdminInfo | null>(null);

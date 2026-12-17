@@ -45,7 +45,7 @@ export default function Header() {
     router.refresh();
   }
 
-  const isStaff = role === "admin" || role === "staff";
+  const isStaff = role === "admin" || role === "warehouse" || role === "collections";
 
   return (
     <header className="bg-pine-deep text-white">

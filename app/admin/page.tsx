@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import StockGauge from "@/components/StockGauge";
+import { useAdmin } from "@/lib/admin-context";
 import { formatDateTime, naira, ui } from "@/lib/format";
 import { supabaseBrowser as db } from "@/lib/supabase-browser";
 
@@ -18,7 +19,7 @@ type StockRow = {
   is_low_stock: boolean;
   is_active: boolean;
 };
-type OrderRow = { status: string; total: number };
+type OrderRow = { status: string; total: number; payment_method: string };
 type SoldLine = { quantity: number; unit_price: number; unit_cost: number };
 type MovementRow = {
   id: string;
@@ -56,7 +57,14 @@ function Line({
   );
 }
 
+// Each role gets the dashboard that suits its job
 export default function AdminDashboard() {
+  const { role } = useAdmin();
+  return role === "collections" ? <CollectionsDashboard /> : <StockDashboard />;
+}
+
+function StockDashboard() {
+  const { isAdmin } = useAdmin();
   const [stock, setStock] = useState<StockRow[]>([]);
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [lines, setLines] = useState<SoldLine[]>([]);
@@ -70,7 +78,7 @@ export default function AdminDashboard() {
         db
           .from("product_stock")
           .select("id, name, sku, price, cost_price, current_price, reorder_level, stock_on_hand, is_low_stock, is_active"),
-        db.from("orders").select("status, total"),
+        db.from("orders").select("status, total, payment_method"),
         db
           .from("stock_movements")
           .select("id, type, quantity, note, created_at, products(name)")
@@ -100,8 +108,12 @@ export default function AdminDashboard() {
   const profit = lines.reduce((sum, x) => sum + x.quantity * (Number(x.unit_price) - Number(x.unit_cost)), 0);
 
   const count = (status: string) => orders.filter((o) => o.status === status).length;
-  const sales = orders
-    .filter((o) => ["paid", "shipped", "delivered"].includes(o.status))
+  // Online orders count once paid. Delivery orders count once the cash is collected.
+  const counted = (o: OrderRow) =>
+    o.payment_method === "cod" ? o.status === "delivered" : ["paid", "shipped", "delivered"].includes(o.status);
+  const sales = orders.filter(counted).reduce((sum, o) => sum + Number(o.total), 0);
+  const cashExpected = orders
+    .filter((o) => o.payment_method === "cod" && ["confirmed", "shipped"].includes(o.status))
     .reduce((sum, o) => sum + Number(o.total), 0);
 
   return (
@@ -117,8 +129,8 @@ export default function AdminDashboard() {
           <dl className="border-t-2 border-ink">
             <Line label="Products on sale" value={String(active.length)} href="/admin/products" />
             <Line label="Units on hand" value={String(units)} />
-            <Line label="Stock value at cost" value={naira.format(stockCost)} />
-            <Line label="Stock value at selling price" value={naira.format(stockValue)} />
+            {isAdmin && <Line label="Stock value at cost" value={naira.format(stockCost)} />}
+            {isAdmin && <Line label="Stock value at selling price" value={naira.format(stockValue)} />}
             <Line
               label="Running low"
               value={String(lowStock.length)}
@@ -126,10 +138,13 @@ export default function AdminDashboard() {
               alert={lowStock.length > 0}
             />
             <Line label="Sold out" value={String(soldOut)} alert={soldOut > 0} />
-            <Line label="Orders to ship" value={String(count("paid"))} href="/admin/orders" />
+            <Line label="Orders to ship" value={String(count("paid") + count("confirmed"))} href="/admin/orders" />
             <Line label="Orders awaiting payment" value={String(count("pending"))} href="/admin/orders" />
-            <Line label="Sales so far" value={naira.format(sales)} />
-            <Line label="Profit so far" value={naira.format(profit)} href="/admin/profit" />
+            {isAdmin && (
+              <Line label="Cash still to collect on delivery orders" value={naira.format(cashExpected)} href="/admin/orders" />
+            )}
+            {isAdmin && <Line label="Sales so far" value={naira.format(sales)} />}
+            {isAdmin && <Line label="Profit so far" value={naira.format(profit)} href="/admin/profit" />}
           </dl>
         </section>
 
@@ -203,6 +218,89 @@ export default function AdminDashboard() {
               </tbody>
             </table>
           </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+
+// The cash office sees pay-on-delivery orders only, and the cash they handle
+type DeliveryOrder = {
+  id: string;
+  status: string;
+  total: number;
+  shipping_name: string;
+  shipping_address: string;
+  cash_collected_at: string | null;
+};
+
+function CollectionsDashboard() {
+  const [orders, setOrders] = useState<DeliveryOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      const { data, error } = await db
+        .from("orders")
+        .select("id, status, total, shipping_name, shipping_address, cash_collected_at")
+        .order("created_at", { ascending: false })
+        .limit(500);
+      if (error) setError(error.message);
+      setOrders((data ?? []) as DeliveryOrder[]);
+      setLoading(false);
+    })();
+  }, []);
+
+  if (loading) return <p className="text-sm text-muted">Loading the dashboard...</p>;
+
+  const out = orders.filter((o) => o.status === "shipped");
+  const waiting = orders.filter((o) => o.status === "confirmed");
+  const sum = (list: DeliveryOrder[]) => list.reduce((t, o) => t + Number(o.total), 0);
+  const today = new Date().toDateString();
+  const collected = orders.filter((o) => o.status === "delivered");
+  const collectedToday = collected.filter((o) => o.cash_collected_at && new Date(o.cash_collected_at).toDateString() === today);
+
+  return (
+    <div className="space-y-8">
+      <h1 className="font-display text-3xl font-extrabold">Dashboard</h1>
+
+      {error && <p className={ui.errorBox}>Some figures couldn&apos;t load. {error}</p>}
+
+      <section>
+        <h2 className="font-display text-xl font-bold">Cash on delivery</h2>
+        <p className="mb-2 text-sm text-muted">Pay-on-delivery orders, and the cash that goes with them.</p>
+        <dl className="max-w-xl border-t-2 border-ink">
+          <Line label="Out for delivery now" value={String(out.length)} href="/admin/orders" />
+          <Line label="Cash to collect" value={naira.format(sum(out))} alert={out.length > 0} href="/admin/orders" />
+          <Line label="Confirmed, not yet shipped" value={String(waiting.length)} />
+          <Line label="Cash collected today" value={naira.format(sum(collectedToday))} />
+          <Line label="Cash collected so far" value={naira.format(sum(collected))} />
+        </dl>
+      </section>
+
+      <section>
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="font-display text-xl font-bold">Out for delivery</h2>
+          <Link href="/admin/orders" className="text-sm font-semibold text-pine underline">
+            Record cash
+          </Link>
+        </div>
+        {out.length === 0 ? (
+          <p className="mt-2 border-t-2 border-ink pt-3 text-sm">Nothing is out for delivery right now.</p>
+        ) : (
+          <ul className="mt-2 border-t-2 border-ink">
+            {out.slice(0, 10).map((o) => (
+              <li key={o.id} className="flex items-center justify-between gap-4 border-b border-line py-2.5">
+                <div className="min-w-0">
+                  <p className="font-medium">{o.shipping_name}</p>
+                  <p className="line-clamp-1 text-sm text-muted">{o.shipping_address}</p>
+                </div>
+                <p className="shrink-0 font-semibold">{naira.format(o.total)}</p>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
     </div>

@@ -7,6 +7,8 @@ import { useCart } from "@/lib/cart";
 import { naira, ui } from "@/lib/format";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 
+const COD_MAX = 100000; // keep in step with the limit inside place_order in the database
+
 export default function CheckoutPage() {
   const router = useRouter();
   const { items, loaded, total, clear } = useCart();
@@ -15,6 +17,7 @@ export default function CheckoutPage() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [method, setMethod] = useState<"online" | "cod">("online");
   const [busy, setBusy] = useState(false);
   const [placed, setPlaced] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +34,9 @@ export default function CheckoutPage() {
     });
   }, [router]);
 
+  const codAllowed = total <= COD_MAX;
+  const effectiveMethod = codAllowed ? method : "online";
+
   async function placeOrder(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -41,6 +47,7 @@ export default function CheckoutPage() {
       p_name: name,
       p_phone: phone,
       p_address: address,
+      p_payment_method: effectiveMethod,
     });
 
     setBusy(false);
@@ -117,13 +124,68 @@ export default function CheckoutPage() {
             />
           </div>
 
+          <fieldset className="space-y-2">
+            <legend className={ui.label}>How would you like to pay?</legend>
+
+            <label
+              className={`flex cursor-pointer gap-3 border p-3 ${
+                effectiveMethod === "online" ? "border-pine bg-pine/5" : "border-line"
+              }`}
+            >
+              <input
+                type="radio"
+                name="method"
+                value="online"
+                checked={effectiveMethod === "online"}
+                onChange={() => setMethod("online")}
+                className="mt-1"
+              />
+              <span>
+                <span className="block font-semibold">Pay now</span>
+                <span className="block text-sm text-muted">
+                  Pay online through Squad. This demo uses test mode, so no real money moves.
+                </span>
+              </span>
+            </label>
+
+            <label
+              className={`flex gap-3 border p-3 ${
+                codAllowed ? "cursor-pointer" : "cursor-not-allowed opacity-60"
+              } ${effectiveMethod === "cod" ? "border-pine bg-pine/5" : "border-line"}`}
+            >
+              <input
+                type="radio"
+                name="method"
+                value="cod"
+                checked={effectiveMethod === "cod"}
+                disabled={!codAllowed}
+                onChange={() => setMethod("cod")}
+                className="mt-1"
+              />
+              <span>
+                <span className="block font-semibold">Pay on delivery</span>
+                <span className="block text-sm text-muted">
+                  Pay cash when your order arrives. Available up to {naira.format(COD_MAX)}, with no more than 2
+                  delivery orders open at a time.
+                </span>
+                {!codAllowed && (
+                  <span className="mt-1 block text-sm font-semibold text-alert">
+                    Your order is over {naira.format(COD_MAX)}, so please pay now.
+                  </span>
+                )}
+              </span>
+            </label>
+          </fieldset>
+
           {error && <p className={ui.errorBox}>{error}</p>}
 
           <button disabled={busy} className={`${ui.btn} w-full`}>
-            {busy ? "Placing your order..." : "Place order"}
+            {busy ? "Placing your order..." : effectiveMethod === "cod" ? "Place order, pay on delivery" : "Place order"}
           </button>
           <p className="text-sm text-muted">
-            Placing the order sets your items aside. You pay on the next page, and no real money is used in this demo.
+            {effectiveMethod === "cod"
+              ? "Your items are set aside as soon as you place the order. You pay the rider in cash on delivery."
+              : "Placing the order sets your items aside. You pay on the next page, and no real money is used in this demo."}
           </p>
         </form>
 

@@ -15,6 +15,7 @@ type Order = {
   shipping_phone: string;
   shipping_address: string;
   payment_ref: string | null;
+  payment_method: string;
   created_at: string;
   order_items: { product_name: string; quantity: number; unit_price: number }[];
 };
@@ -38,7 +39,7 @@ export default function OrderView({ id }: { id: string }) {
     const { data, error } = await supabaseBrowser
       .from("orders")
       .select(
-        "id, status, total, shipping_name, shipping_phone, shipping_address, payment_ref, created_at, order_items(product_name, quantity, unit_price)"
+        "id, status, total, shipping_name, shipping_phone, shipping_address, payment_ref, payment_method, created_at, order_items(product_name, quantity, unit_price)"
       )
       .eq("id", id)
       .maybeSingle();
@@ -139,10 +140,37 @@ export default function OrderView({ id }: { id: string }) {
             <p className="whitespace-pre-line">{order.shipping_address}</p>
           </div>
 
-          {order.payment_ref && (
-            <p className="mt-4 text-sm text-muted">
-              Payment reference: <span className="tabular-nums">{order.payment_ref}</span>
+          <p className="mt-4 text-sm text-muted">
+            Payment: {order.payment_method === "cod" ? "Pay on delivery" : "Online, through Squad"}
+            {order.payment_method === "online" && order.payment_ref && (
+              <>
+                {" "}
+                (reference <span className="tabular-nums">{order.payment_ref}</span>)
+              </>
+            )}
+          </p>
+
+          {order.payment_method === "cod" && order.status === "confirmed" && (
+            <div className={`${ui.okBox} mt-6 space-y-3 px-4! py-3!`}>
+              <p>
+                Your order is confirmed and your items are set aside. You will pay{" "}
+                <strong>{naira.format(order.total)}</strong> in cash when it arrives.
+              </p>
+              <button onClick={cancelOrder} disabled={busy} className={ui.btnQuiet}>
+                Cancel order
+              </button>
+            </div>
+          )}
+
+          {order.payment_method === "cod" && order.status === "shipped" && (
+            <p className={`${ui.warnBox} mt-6 px-4! py-3!`}>
+              Your order is on its way. Please have <strong>{naira.format(order.total)}</strong> in cash ready for the
+              rider.
             </p>
+          )}
+
+          {order.payment_method === "cod" && order.status === "delivered" && (
+            <p className={`${ui.okBox} mt-6 px-4! py-3!`}>Delivered, and the cash was received. Thank you.</p>
           )}
 
           {order.status === "pending" && (

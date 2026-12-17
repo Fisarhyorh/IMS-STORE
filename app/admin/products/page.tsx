@@ -169,7 +169,7 @@ export default function AdminProducts() {
                 <tr>
                   <th>Product</th>
                   <th>Category</th>
-                  <th className="num">Cost</th>
+                  {isAdmin && <th className="num">Cost</th>}
                   <th className="num">Selling price</th>
                   <th>Stock</th>
                   <th>In the store</th>
@@ -184,19 +184,21 @@ export default function AdminProducts() {
                       <p className="text-xs text-muted">{r.sku}</p>
                     </td>
                     <td>{r.category ?? "None"}</td>
-                    <td className="num">{naira.format(r.cost_price)}</td>
+                    {isAdmin && <td className="num">{naira.format(r.cost_price)}</td>}
                     <td className="num">
                       <p>{naira.format(r.current_price)}</p>
                       {r.on_promo && (
                         <p className="text-xs font-semibold text-alert">Promo, normally {naira.format(r.price)}</p>
                       )}
-                      <p
-                        className={`text-xs ${
-                          r.current_price < r.cost_price ? "font-semibold text-alert" : "text-muted"
-                        }`}
-                      >
-                        Profit {naira.format(r.current_price - r.cost_price)} each
-                      </p>
+                      {isAdmin && (
+                        <p
+                          className={`text-xs ${
+                            r.current_price < r.cost_price ? "font-semibold text-alert" : "text-muted"
+                          }`}
+                        >
+                          Profit {naira.format(r.current_price - r.cost_price)} each
+                        </p>
+                      )}
                     </td>
                     <td>
                       <div className="flex items-center gap-3">
@@ -239,7 +241,7 @@ export default function AdminProducts() {
       )}
 
       {!isAdmin && (
-        <p className="text-sm text-muted">Staff can view products. Only admins can add or change them.</p>
+        <p className="text-sm text-muted">You can view products here. Only the owner can add or change them.</p>
       )}
 
       {editing && (

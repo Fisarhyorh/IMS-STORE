@@ -1,6 +1,7 @@
 const STYLES: Record<string, string> = {
   pending: "bg-tag/50 text-ink",
   paid: "bg-pine/15 text-pine-deep",
+  confirmed: "bg-pine/15 text-pine-deep",
   shipped: "bg-[#dce6f2] text-[#27415f]",
   delivered: "bg-pine text-white",
   cancelled: "bg-line text-muted",
@@ -9,6 +10,7 @@ const STYLES: Record<string, string> = {
 const LABELS: Record<string, string> = {
   pending: "Awaiting payment",
   paid: "Paid",
+  confirmed: "Confirmed",
   shipped: "Shipped",
   delivered: "Delivered",
   cancelled: "Cancelled",
